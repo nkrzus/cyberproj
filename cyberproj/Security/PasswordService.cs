@@ -1,4 +1,4 @@
-﻿using cyberproj.Data;
+using cyberproj.Data;
 using cyberproj.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -46,8 +46,6 @@ public static class PasswordService
         user.PasswordChangedAtUtc = DateTime.UtcNow;
         user.MustChangePassword = true;
         user.OneTimePasswordExpiresAtUtc = DateTime.UtcNow.Add(OneTimePassword.Validity);
-        user.FailedLoginCount = 0;
-        user.LockoutUntilUtc = null;
         return otp;
     }
 

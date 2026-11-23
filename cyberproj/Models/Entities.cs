@@ -1,4 +1,4 @@
-﻿namespace cyberproj.Models;
+namespace cyberproj.Models;
 
 public static class Roles
 {
@@ -23,8 +23,6 @@ public class AppUser
     public bool MustChangePassword { get; set; }
     public DateTime PasswordChangedAtUtc { get; set; }
     public DateTime? OneTimePasswordExpiresAtUtc { get; set; }
-    public int FailedLoginCount { get; set; }
-    public DateTime? LockoutUntilUtc { get; set; }
     public DateTime CreatedAtUtc { get; set; }
     public List<PasswordHistoryEntry> PasswordHistory { get; set; } = new();
 }
@@ -53,7 +51,9 @@ public class AppSettings
     public int MinPasswordLength { get; set; } = 15;          // wariant 6: 15
     public bool PassphrasePolicyEnabled { get; set; } = false; // wariant 6: fraza hasłowa (włącza admin)
     public int PasswordValidityDays { get; set; } = 0;         // 0 = hasło bezterminowe
-    public int SessionIdleMinutes { get; set; } = 1;
+    public int SessionIdleMinutes { get; set; } = 5;
+    public int MaxFailedLogins { get; set; } = 5;              // moduł 2: limit prób na konto (blokada 15 min)
+    public int MaxFailedLoginsPerIp { get; set; } = 20;        // moduł 2 (dodatkowe): limit prób z jednego IP
 }
 
 public class Article
@@ -65,4 +65,24 @@ public class Article
     public string AuthorLogin { get; set; } = "";
     public bool IsPublished { get; set; }
     public DateTime CreatedAtUtc { get; set; }
+}
+
+/// <summary>Licznik błędnych prób. Klucz: "login:xxx" (także dla nieistniejących loginów) lub "ip:1.2.3.4".</summary>
+public class ThrottleEntry
+{
+    public string Key { get; set; } = "";
+    public int FailedCount { get; set; }
+    public DateTime WindowStartUtc { get; set; }
+    public DateTime? LockoutUntilUtc { get; set; }
+}
+
+/// <summary>Dziennik zdarzeń bezpieczeństwa (podgląd dla administratora).</summary>
+public class SecurityEvent
+{
+    public int Id { get; set; }
+    public DateTime TimestampUtc { get; set; }
+    public string Type { get; set; } = "";
+    public string? Login { get; set; }
+    public string? IpAddress { get; set; }
+    public string? Details { get; set; }
 }

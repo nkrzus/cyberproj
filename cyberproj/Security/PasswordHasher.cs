@@ -1,4 +1,4 @@
-﻿namespace cyberproj.Security;
+namespace cyberproj.Security;
 
 /// <summary>
 /// bcrypt (BCrypt.Net-Next) - wolny algorytm do haseł, sól generowana losowo i zapisywana w hashu.

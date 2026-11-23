@@ -1,4 +1,4 @@
-﻿using cyberproj.Models;
+using cyberproj.Models;
 
 namespace cyberproj.Security;
 

@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using cyberproj.Data;
 using cyberproj.Models;
 using Microsoft.AspNetCore.Authentication;
