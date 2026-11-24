@@ -1,4 +1,4 @@
-﻿using cyberproj.Data;
+using cyberproj.Data;
 using cyberproj.Models;
 using cyberproj.Security;
 using Microsoft.AspNetCore.Authorization;
@@ -22,7 +22,9 @@ public class SettingsController : Controller
             MinPasswordLength = s.MinPasswordLength,
             PassphrasePolicyEnabled = s.PassphrasePolicyEnabled,
             PasswordValidityDays = s.PasswordValidityDays,
-            SessionIdleMinutes = s.SessionIdleMinutes
+            SessionIdleMinutes = s.SessionIdleMinutes,
+            MaxFailedLogins = s.MaxFailedLogins,
+            MaxFailedLoginsPerIp = s.MaxFailedLoginsPerIp
         });
     }
 
@@ -35,6 +37,8 @@ public class SettingsController : Controller
         s.PassphrasePolicyEnabled = m.PassphrasePolicyEnabled;
         s.PasswordValidityDays = m.PasswordValidityDays;
         s.SessionIdleMinutes = m.SessionIdleMinutes;
+        s.MaxFailedLogins = m.MaxFailedLogins;
+        s.MaxFailedLoginsPerIp = m.MaxFailedLoginsPerIp;
         await _db.SaveChangesAsync();
         TempData["Success"] = "Ustawienia zapisane.";
         return RedirectToAction(nameof(Index));

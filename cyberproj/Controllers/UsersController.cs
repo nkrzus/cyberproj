@@ -1,4 +1,4 @@
-﻿using cyberproj.Data;
+using cyberproj.Data;
 using cyberproj.Models;
 using cyberproj.Security;
 using Microsoft.AspNetCore.Authorization;
@@ -12,7 +12,12 @@ namespace cyberproj.Controllers;
 public class UsersController : Controller
 {
     private readonly AppDbContext _db;
-    public UsersController(AppDbContext db) => _db = db;
+    private readonly ThrottleService _throttle;
+    public UsersController(AppDbContext db, ThrottleService throttle)
+    {
+        _db = db;
+        _throttle = throttle;
+    }
 
     public async Task<IActionResult> Index() =>
         View(await _db.Users.AsNoTracking().OrderBy(u => u.Login).ToListAsync());
@@ -106,6 +111,7 @@ public class UsersController : Controller
         var otp = PasswordService.AssignOneTimePassword(u);
         _db.Sessions.RemoveRange(_db.Sessions.Where(s => s.UserId == u.Id));
         await _db.SaveChangesAsync();
+        await _throttle.ResetAsync(ThrottleService.LoginKey(u.Login)); // reset hasła zdejmuje też blokadę czasową
         ShowOtp(u, otp);
         return RedirectToAction(nameof(Index));
     }

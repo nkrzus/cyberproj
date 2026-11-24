@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 
 namespace cyberproj.Models;
 
@@ -10,6 +10,9 @@ public class LoginViewModel
     [Required(ErrorMessage = "Podaj hasło.")]
     [DataType(DataType.Password)]
     public string Password { get; set; } = "";
+
+    // Pułapka na boty: ukryte pole, które człowiek zostawia puste.
+    public string? Website { get; set; }
 }
 
 public class ChangePasswordViewModel
@@ -68,6 +71,20 @@ public class SettingsViewModel
     [Range(1, 240, ErrorMessage = "Czas bezczynności: 1-240 minut.")]
     [Display(Name = "Czas bezczynności sesji (minuty)")]
     public int SessionIdleMinutes { get; set; }
+
+    [Range(1, 20, ErrorMessage = "Limit prób: 1-20.")]
+    [Display(Name = "Liczba błędnych logowań, po której konto jest blokowane na 15 minut")]
+    public int MaxFailedLogins { get; set; }
+
+    [Range(1, 200, ErrorMessage = "Limit prób z IP: 1-200.")]
+    [Display(Name = "Liczba błędnych logowań z jednego adresu IP (niezależnie od loginu), po której adres jest blokowany na 15 minut")]
+    public int MaxFailedLoginsPerIp { get; set; }
+}
+
+public class SecurityPageViewModel
+{
+    public List<SecurityEvent> Events { get; set; } = new();
+    public List<ThrottleEntry> Locks { get; set; } = new();
 }
 
 public class ArticleViewModel

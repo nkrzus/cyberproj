@@ -1,4 +1,4 @@
-﻿@model SettingsViewModel
+@model SettingsViewModel
 @{ ViewData["Title"] = "Ustawienia bezpieczeństwa"; }
 <div class="row"><div class="col-md-7">
     <h2 class="mb-3">Ustawienia bezpieczeństwa</h2>
@@ -21,6 +21,18 @@
             <label asp-for="SessionIdleMinutes" class="form-label"></label>
             <input asp-for="SessionIdleMinutes" type="number" class="form-control" />
             <span asp-validation-for="SessionIdleMinutes" class="text-danger"></span>
+        </div>
+        <hr />
+        <h5>Ochrona przed botami</h5>
+        <div class="mb-3">
+            <label asp-for="MaxFailedLogins" class="form-label"></label>
+            <input asp-for="MaxFailedLogins" type="number" class="form-control" />
+            <span asp-validation-for="MaxFailedLogins" class="text-danger"></span>
+        </div>
+        <div class="mb-3">
+            <label asp-for="MaxFailedLoginsPerIp" class="form-label"></label>
+            <input asp-for="MaxFailedLoginsPerIp" type="number" class="form-control" />
+            <span asp-validation-for="MaxFailedLoginsPerIp" class="text-danger"></span>
         </div>
         <button type="submit" class="btn btn-primary">Zapisz</button>
     </form>

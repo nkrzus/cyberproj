@@ -1,5 +1,6 @@
-﻿using cyberproj.Models;
+using cyberproj.Models;
 using cyberproj.Security;
+using Microsoft.EntityFrameworkCore;
 
 namespace cyberproj.Data;
 
@@ -8,6 +9,10 @@ public static class DbSeeder
     public static void Seed(AppDbContext db, IHostEnvironment env)
     {
         db.Database.EnsureCreated();
+
+        // Tylko w trybie Development: czyść blokady przy starcie (wygodne po testach z botem).
+        if (env.IsDevelopment())
+            db.Throttles.ExecuteDelete();
 
         if (!db.Settings.Any())
             db.Settings.Add(new AppSettings());
@@ -31,6 +36,7 @@ public static class DbSeeder
             Add("ewa.wisniewska", "Ewa Wiśniewska", Roles.Redaktor);
             Add("piotr.zielinski", "Piotr Zieliński", Roles.Redaktor);
             Add("maria.dabrowska", "Maria Dąbrowska", Roles.Czytelnik);
+            Add("tomasz.lewandowski", "Tomasz Lewandowski", Roles.Czytelnik);
             Add("katarzyna.wojcik", "Katarzyna Wójcik", Roles.Czytelnik);
 
             db.SaveChanges();
