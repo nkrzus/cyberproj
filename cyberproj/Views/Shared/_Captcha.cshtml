@@ -1,0 +1,6 @@
+@inject cyberproj.Security.CaptchaService Captcha
+@if (Captcha.Active)
+{
+    <script src="@Captcha.ScriptUrl" async defer></script>
+    <div class="@Captcha.WidgetClass mb-3" data-sitekey="@Captcha.SiteKey"></div>
+}
