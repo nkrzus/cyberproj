@@ -1,24 +1,36 @@
-﻿using cyberproj.Data;
+using System.Security.Cryptography;
+using cyberproj.Data;
 using cyberproj.Models;
 using cyberproj.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Authentication.OAuth;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using System.Security.Cryptography;
 
 namespace cyberproj.Controllers;
 
 public class AccountController : Controller
 {
-    private const int MaxFailedAttempts = 5;
-    private static readonly TimeSpan LockoutTime = TimeSpan.FromMinutes(15);
+    private const string GenericError = "Login lub hasło niepoprawne";
 
     private readonly AppDbContext _db;
-    public AccountController(AppDbContext db) => _db = db;
+    private readonly ThrottleService _throttle;
+    private readonly SecurityLog _log;
+    private readonly CaptchaService _captcha;
+    private readonly CanaryService _canary;
+    private readonly IWebHostEnvironment _env;
+
+    public AccountController(AppDbContext db, ThrottleService throttle, SecurityLog log,
+        CaptchaService captcha, CanaryService canary, IWebHostEnvironment env)
+    {
+        _db = db;
+        _throttle = throttle;
+        _log = log;
+        _captcha = captcha;
+        _canary = canary;
+        _env = env;
+    }
 
     // ---------- Logowanie ----------
 
@@ -39,36 +51,79 @@ public class AccountController : Controller
     [HttpPost, AllowAnonymous]
     public async Task<IActionResult> Login(LoginViewModel m)
     {
-        if (!ModelState.IsValid) return View(m);
+        var ip = HttpContext.ClientIp();
+        var ipKey = ThrottleService.IpKey(ip);
+        var login = (m.Login ?? "").Trim();
+        var settings = await _db.GetSettingsAsync();
 
-        const string generic = "Login lub hasło niepoprawne";
-        var now = DateTime.UtcNow;
-        var login = m.Login.Trim();
-
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Login == login);
-
-        // Weryfikacja zawsze (także dla nieistniejącego loginu) - wyrównanie czasu odpowiedzi
-        bool passwordOk = PasswordHasher.Verify(m.Password, user?.PasswordHash ?? PasswordHasher.DummyHash);
-        bool locked = user?.LockoutUntilUtc > now;
-
-        if (user == null || user.IsBlocked || locked || !passwordOk)
+        // 1. PUŁAPKA NA BOTÓW: ukryte pole wypełnione = bot. Odpowiedź identyczna jak przy złym haśle.
+        if (!string.IsNullOrEmpty(m.Website))
         {
-            if (user != null && !user.IsBlocked && !locked)
-            {
-                user.FailedLoginCount++;
-                if (user.FailedLoginCount >= MaxFailedAttempts)
-                {
-                    user.LockoutUntilUtc = now.Add(LockoutTime);
-                    user.FailedLoginCount = 0;
-                }
-                await _db.SaveChangesAsync();
-            }
-            // Ten sam komunikat dla: brak konta, złe hasło, konto zablokowane, czasowa blokada
-            ModelState.AddModelError("", generic);
-            m.Password = "";
-            return View(m);
+            await _throttle.RegisterFailureAsync(ipKey, settings.MaxFailedLoginsPerIp);
+            await _log.LogAsync(SecurityEventTypes.HoneypotTriggered, login, ip, "Wypełniono ukryte pole formularza (bot).");
+            return Fail(m, "honeypot", GenericError);
         }
 
+        if (!ModelState.IsValid) return View(m);
+
+        // 2. LIMIT Z ADRESU IP (niezależnie od loginu - ochrona przed password spraying)
+        var ipLock = await _throttle.GetLockRemainingAsync(ipKey);
+        if (ipLock != null)
+            return Fail(m, "ip-locked", "Zbyt wiele nieudanych prób logowania z Twojego adresu IP.", 429, ipLock);
+
+        // 3. CAPTCHA (token jednorazowy, weryfikowany po stronie serwera)
+        var token = Request.Form[_captcha.ResponseField].ToString();
+        if (!await _captcha.VerifyAsync(token, ip))
+        {
+            await _log.LogAsync(SecurityEventTypes.CaptchaFailed, login, ip, "Brak lub niepoprawny token CAPTCHA.");
+            return Fail(m, "captcha", "Weryfikacja CAPTCHA nie powiodła się. Spróbuj ponownie.", 400);
+        }
+
+        // 4. BLOKADA KONTA (działa też dla nieistniejących loginów - brak wycieku informacji o kontach)
+        var loginKey = ThrottleService.LoginKey(login);
+        var loginLock = await _throttle.GetLockRemainingAsync(loginKey);
+        if (loginLock != null)
+            return Fail(m, "login-locked", "Zbyt wiele nieudanych prób logowania. Konto jest czasowo zablokowane.", 429, loginLock);
+
+        // 5. KONTO-PUŁAPKA (honeytoken): każda próba = incydent + alert Canarytokens
+        if (_canary.IsDecoy(login))
+        {
+            PasswordHasher.Verify(m.Password, PasswordHasher.DummyHash); // wyrównanie czasu odpowiedzi
+            await _throttle.RegisterFailureAsync(ipKey, settings.MaxFailedLoginsPerIp);
+            await _log.LogAsync(SecurityEventTypes.HoneytokenAccount, login, ip,
+                "Próba logowania na konto-pułapkę. Wysłano alert Canarytokens.");
+            _canary.TriggerAccountAlert(login, ip);
+            return Fail(m, "honeytoken", GenericError);
+        }
+
+        // 6. Weryfikacja danych logowania
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Login == login);
+        bool passwordOk = PasswordHasher.Verify(m.Password, user?.PasswordHash ?? PasswordHasher.DummyHash);
+
+        if (user == null || user.IsBlocked || !passwordOk)
+        {
+            await _log.LogAsync(SecurityEventTypes.LoginFailed, login, ip, null);
+            bool accountLocked = await _throttle.RegisterFailureAsync(loginKey, settings.MaxFailedLogins);
+            bool ipLocked = await _throttle.RegisterFailureAsync(ipKey, settings.MaxFailedLoginsPerIp);
+
+            if (accountLocked)
+            {
+                await _log.LogAsync(SecurityEventTypes.LoginLockout, login, ip,
+                    $"Konto zablokowane na {ThrottleService.LockoutDuration.TotalMinutes:0} min po {settings.MaxFailedLogins} błędnych próbach.");
+                return Fail(m, "login-locked", "Zbyt wiele nieudanych prób logowania. Konto jest czasowo zablokowane.",
+                    429, ThrottleService.LockoutDuration);
+            }
+            if (ipLocked)
+            {
+                await _log.LogAsync(SecurityEventTypes.IpLockout, login, ip,
+                    $"Adres IP zablokowany na {ThrottleService.LockoutDuration.TotalMinutes:0} min po {settings.MaxFailedLoginsPerIp} błędnych próbach.");
+                return Fail(m, "ip-locked", "Zbyt wiele nieudanych prób logowania z Twojego adresu IP.",
+                    429, ThrottleService.LockoutDuration);
+            }
+            return Fail(m, "invalid-credentials", GenericError);
+        }
+
+        var now = DateTime.UtcNow;
         if (user.OneTimePasswordExpiresAtUtc != null && user.OneTimePasswordExpiresAtUtc < now)
         {
             ModelState.AddModelError("", "Hasło jednorazowe wygasło. Skontaktuj się z administratorem.");
@@ -76,9 +131,7 @@ public class AccountController : Controller
             return View(m);
         }
 
-        var settings = await _db.GetSettingsAsync();
-        user.FailedLoginCount = 0;
-        user.LockoutUntilUtc = null;
+        await _throttle.ResetAsync(loginKey);
 
         // Wygaśnięcie ważności hasła => wymuszona zmiana
         if (!user.MustChangePassword && settings.PasswordValidityDays > 0 &&
@@ -99,10 +152,33 @@ public class AccountController : Controller
 
         await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
             SessionHelper.BuildPrincipal(user, session.Id));
+        await _log.LogAsync(SecurityEventTypes.LoginSuccess, user.Login, ip, null);
 
         return user.MustChangePassword
             ? RedirectToAction(nameof(FirstLogin))
             : RedirectToAction("Index", "Home");
+    }
+
+    /// <summary>Odpowiedź na nieudane logowanie. Dla blokad: kod 429 + Retry-After + licznik pozostałego czasu.</summary>
+    private IActionResult Fail(LoginViewModel m, string reason, string message, int status = 200, TimeSpan? lockRemaining = null)
+    {
+        m.Password = "";
+        ViewBag.Reason = reason;
+        if (lockRemaining is TimeSpan remaining)
+        {
+            int seconds = (int)Math.Ceiling(remaining.TotalSeconds);
+            ViewBag.LockSeconds = seconds;
+            ViewBag.LockMessage = message;
+            Response.Headers["Retry-After"] = seconds.ToString();
+        }
+        else
+        {
+            ModelState.AddModelError("", message);
+        }
+        // Tylko w trybie Development: nagłówek ułatwiający skryptowi testowemu rozpoznanie zadziałałej ochrony.
+        if (_env.IsDevelopment()) Response.Headers["X-Debug-Reason"] = reason;
+        Response.StatusCode = status;
+        return View("Login", m);
     }
 
     // ---------- Wylogowanie ----------
@@ -137,10 +213,11 @@ public class AccountController : Controller
     {
         var user = await CurrentUserAsync();
         if (user == null || !user.MustChangePassword) return RedirectToAction("Index", "Home");
+        if (!await PasswordCaptchaOkAsync()) return await CaptchaRejected(m, forced: true);
         return await ApplyChange(user, m, forced: true);
     }
 
-    // ---------- Zmiana hasła (wymaga starego hasła) ----------
+    // ---------- Zmiana hasła (wymaga starego hasła i CAPTCHA) ----------
 
     [HttpGet]
     public async Task<IActionResult> ChangePassword()
@@ -156,10 +233,33 @@ public class AccountController : Controller
         var user = await CurrentUserAsync();
         if (user == null) return RedirectToAction(nameof(Login));
 
+        // Formularz bez poprawnego tokenu CAPTCHA jest odrzucany zanim sprawdzimy hasła.
+        if (!await PasswordCaptchaOkAsync()) return await CaptchaRejected(m, forced: false);
+
         if (string.IsNullOrEmpty(m.OldPassword) || !PasswordHasher.Verify(m.OldPassword, user.PasswordHash))
             ModelState.AddModelError(nameof(m.OldPassword), "Stare hasło jest niepoprawne.");
 
         return await ApplyChange(user, m, forced: false);
+    }
+
+    private async Task<bool> PasswordCaptchaOkAsync()
+    {
+        var token = Request.Form[_captcha.ResponseField].ToString();
+        if (await _captcha.VerifyAsync(token, HttpContext.ClientIp())) return true;
+        await _log.LogAsync(SecurityEventTypes.PasswordCaptchaFailed, User.Identity?.Name, HttpContext.ClientIp(),
+            "Żądanie zmiany hasła bez poprawnego tokenu CAPTCHA - odrzucone.");
+        return false;
+    }
+
+    private async Task<IActionResult> CaptchaRejected(ChangePasswordViewModel m, bool forced)
+    {
+        await FillHint();
+        ViewBag.Forced = forced;
+        ModelState.AddModelError("", "Weryfikacja CAPTCHA nie powiodła się. Spróbuj ponownie.");
+        m.OldPassword = m.NewPassword = m.ConfirmPassword = "";
+        if (_env.IsDevelopment()) Response.Headers["X-Debug-Reason"] = "captcha";
+        Response.StatusCode = StatusCodes.Status400BadRequest;
+        return View("ChangePassword", m);
     }
 
     private async Task<IActionResult> ApplyChange(AppUser user, ChangePasswordViewModel m, bool forced)
@@ -186,6 +286,7 @@ public class AccountController : Controller
         var sid = User.FindFirst(AuthConstants.SessionIdClaim)?.Value;
         _db.Sessions.RemoveRange(_db.Sessions.Where(s => s.UserId == user.Id && s.Id != sid));
         await _db.SaveChangesAsync();
+        await _log.LogAsync(SecurityEventTypes.PasswordChanged, user.Login, HttpContext.ClientIp(), null);
 
         TempData["Success"] = "Hasło zostało zmienione.";
         return RedirectToAction("Index", "Home");

@@ -7,6 +7,15 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Moduł 2: konfiguracja CAPTCHA i Canarytokens (klucze produkcyjne trzymamy w user-secrets, nie w repozytorium)
+builder.Services.Configure<CaptchaOptions>(builder.Configuration.GetSection("Captcha"));
+builder.Services.Configure<CanaryOptions>(builder.Configuration.GetSection("Canary"));
+builder.Services.AddHttpClient<CaptchaService>(c => c.Timeout = TimeSpan.FromSeconds(5));
+builder.Services.AddHttpClient();
+builder.Services.AddSingleton<CanaryService>();
+builder.Services.AddScoped<ThrottleService>();
+builder.Services.AddScoped<SecurityLog>();
+
 builder.Services.AddDbContext<AppDbContext>(o =>
     o.UseSqlite(builder.Configuration.GetConnectionString("Default") ?? "Data Source=app.db"));
 
@@ -52,6 +61,10 @@ using (var scope = app.Services.CreateScope())
 {
     DbSeeder.Seed(scope.ServiceProvider.GetRequiredService<AppDbContext>(), app.Environment);
 }
+
+var captchaCfg = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<CaptchaOptions>>().Value;
+if (captchaCfg.SiteKey.StartsWith("1x0000", StringComparison.Ordinal))
+    app.Logger.LogWarning("CAPTCHA działa na kluczach TESTOWYCH (zawsze przepuszczają). Ustaw prawdziwe klucze w user-secrets.");
 
 if (!app.Environment.IsDevelopment())
 {

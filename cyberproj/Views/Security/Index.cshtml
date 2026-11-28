@@ -1,0 +1,51 @@
+@model SecurityPageViewModel
+@{ ViewData["Title"] = "Zdarzenia bezpieczeństwa"; }
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h2>Zdarzenia bezpieczeństwa</h2>
+    <form asp-action="ClearLocks" method="post"
+          onsubmit="return confirm('Usunąć wszystkie blokady kont i adresów IP?');">
+        <button class="btn btn-outline-danger btn-sm">Wyczyść blokady</button>
+    </form>
+</div>
+
+<h5>Aktywne blokady</h5>
+@if (!Model.Locks.Any())
+{
+    <p class="text-muted">Brak aktywnych blokad.</p>
+}
+else
+{
+    <table class="table table-sm">
+        <thead><tr><th>Klucz</th><th>Blokada do</th></tr></thead>
+        <tbody>
+        @foreach (var l in Model.Locks)
+        {
+            <tr><td><code>@l.Key</code></td><td>@l.LockoutUntilUtc!.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</td></tr>
+        }
+        </tbody>
+    </table>
+}
+
+<h5 class="mt-4">Ostatnie zdarzenia (maks. 200)</h5>
+<table class="table table-sm table-striped align-middle">
+    <thead><tr><th>Czas</th><th>Typ</th><th>Login</th><th>IP</th><th>Szczegóły</th></tr></thead>
+    <tbody>
+    @foreach (var e in Model.Events)
+    {
+        string badge = e.Type switch
+        {
+            "LoginSuccess" or "PasswordChanged" => "bg-success",
+            "LoginFailed" => "bg-secondary",
+            "HoneypotTriggered" or "HoneytokenAccountUsed" or "HoneyfileAccessed" => "bg-danger",
+            _ => "bg-warning text-dark"
+        };
+        <tr>
+            <td class="text-nowrap">@e.TimestampUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</td>
+            <td><span class="badge @badge">@e.Type</span></td>
+            <td>@e.Login</td>
+            <td>@e.IpAddress</td>
+            <td>@e.Details</td>
+        </tr>
+    }
+    </tbody>
+</table>

@@ -1,11 +1,26 @@
-﻿@model LoginViewModel
+@model LoginViewModel
 @{ ViewData["Title"] = "Logowanie"; }
 <div class="row justify-content-center">
     <div class="col-md-5">
         <h2 class="mb-3">Logowanie</h2>
         @if (ViewBag.Info is string info) { <div class="alert alert-info">@info</div> }
-        <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+
+        @if (ViewBag.LockSeconds is int lockSeconds)
+        {
+            <div class="alert alert-danger" data-reason="@ViewBag.Reason">
+                @ViewBag.LockMessage Spróbuj ponownie za
+                <strong id="lock-countdown" data-seconds="@lockSeconds">@(lockSeconds / 60) min @(lockSeconds % 60) s</strong>.
+            </div>
+        }
+        <div asp-validation-summary="ModelOnly" class="alert alert-danger" data-reason="@ViewBag.Reason"></div>
+
         <form asp-action="Login" method="post" autocomplete="off">
+            @* Pułapka na boty: pole niewidoczne dla człowieka, ale wypełniane przez prostych botów. *@
+            <div style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden" aria-hidden="true">
+                <label for="Website">Nie wypełniaj tego pola</label>
+                <input type="text" id="Website" name="Website" tabindex="-1" autocomplete="off" />
+            </div>
+
             <div class="mb-3">
                 <label asp-for="Login" class="form-label">Login</label>
                 <input asp-for="Login" class="form-control" autofocus />
@@ -16,7 +31,27 @@
                 <input asp-for="Password" type="password" class="form-control" autocomplete="current-password" />
                 <span asp-validation-for="Password" class="text-danger"></span>
             </div>
+            <partial name="_Captcha" />
             <button type="submit" class="btn btn-primary">Zaloguj</button>
         </form>
     </div>
 </div>
+
+<script>
+(function () {
+    var el = document.getElementById('lock-countdown');
+    if (!el) return;
+    var s = parseInt(el.getAttribute('data-seconds'), 10);
+    var t = setInterval(function () {
+        s--;
+        if (s <= 0) {
+            clearInterval(t);
+            var box = el.parentElement;
+            box.className = 'alert alert-success';
+            box.textContent = 'Blokada wygasła - możesz spróbować ponownie.';
+            return;
+        }
+        el.textContent = Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+    }, 1000);
+})();
+</script>

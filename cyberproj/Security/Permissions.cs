@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using cyberproj.Models;
 
 namespace cyberproj.Security;
@@ -15,6 +15,7 @@ public static class Permissions
     public const string UsersView = "users.view";
     public const string UsersManage = "users.manage";
     public const string SettingsManage = "settings.manage";
+    public const string AuditView = "audit.view";
     public const string ArticlesRead = "articles.read";
     public const string ArticlesCreate = "articles.create";
     public const string ArticlesEditOwn = "articles.edit.own";
@@ -24,7 +25,7 @@ public static class Permissions
 
     public static readonly string[] All =
     {
-        UsersView, UsersManage, SettingsManage, ArticlesRead, ArticlesCreate,
+        UsersView, UsersManage, SettingsManage, AuditView, ArticlesRead, ArticlesCreate,
         ArticlesEditOwn, ArticlesEditAll, ArticlesPublish, ArticlesDelete
     };
 
@@ -33,6 +34,7 @@ public static class Permissions
         [UsersView] = "podgląd listy użytkowników",
         [UsersManage] = "dodawanie, edycja, blokowanie, usuwanie użytkowników i reset haseł",
         [SettingsManage] = "polityka haseł, ważność hasła, czas bezczynności sesji",
+        [AuditView] = "podgląd zdarzeń bezpieczeństwa i aktywnych blokad",
         [ArticlesRead] = "czytanie artykułów (opublikowanych; Redaktor także własnych szkiców)",
         [ArticlesCreate] = "tworzenie artykułów",
         [ArticlesEditOwn] = "edycja własnych, nieopublikowanych artykułów",
@@ -44,7 +46,7 @@ public static class Permissions
     public static readonly IReadOnlyDictionary<string, HashSet<string>> Matrix =
         new Dictionary<string, HashSet<string>>
         {
-            [Roles.Administrator] = new() { UsersView, UsersManage, SettingsManage },
+            [Roles.Administrator] = new() { UsersView, UsersManage, SettingsManage, AuditView },
             [Roles.Kierownik] = new() { UsersView, ArticlesRead, ArticlesCreate, ArticlesEditAll, ArticlesPublish, ArticlesDelete },
             [Roles.Redaktor] = new() { ArticlesRead, ArticlesCreate, ArticlesEditOwn },
             [Roles.Czytelnik] = new() { ArticlesRead },
