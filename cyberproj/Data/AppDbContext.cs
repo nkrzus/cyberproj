@@ -14,6 +14,7 @@ public class AppDbContext : DbContext
     public DbSet<Article> Articles => Set<Article>();
     public DbSet<ThrottleEntry> Throttles => Set<ThrottleEntry>();
     public DbSet<SecurityEvent> SecurityEvents => Set<SecurityEvent>();
+    public DbSet<SecurityAlert> SecurityAlerts => Set<SecurityAlert>();
 
     public Task<AppSettings> GetSettingsAsync() => Settings.AsNoTracking().FirstAsync();
 

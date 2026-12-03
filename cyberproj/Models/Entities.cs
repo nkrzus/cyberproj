@@ -76,7 +76,7 @@ public class ThrottleEntry
     public DateTime? LockoutUntilUtc { get; set; }
 }
 
-/// <summary>Dziennik zdarzeń bezpieczeństwa (podgląd dla administratora).</summary>
+/// <summary>Dziennik zdarzeń bezpieczeństwa (podgląd pomocniczy w bazie).</summary>
 public class SecurityEvent
 {
     public int Id { get; set; }
@@ -85,4 +85,20 @@ public class SecurityEvent
     public string? Login { get; set; }
     public string? IpAddress { get; set; }
     public string? Details { get; set; }
+}
+
+/// <summary>Moduł 3 (wariant 6): alert bezpieczeństwa wyświetlany jako powiadomienie w aplikacji.</summary>
+public class SecurityAlert
+{
+    public int Id { get; set; }
+    public DateTime CreatedAtUtc { get; set; }
+    public string RuleCode { get; set; } = "";
+    public string Severity { get; set; } = "High";
+    public string Title { get; set; } = "";
+    public string Message { get; set; } = "";
+    public string? TargetLogin { get; set; }
+    public string? IpAddress { get; set; }
+    public bool IsAcknowledged { get; set; }
+    public string? AcknowledgedBy { get; set; }
+    public DateTime? AcknowledgedAtUtc { get; set; }
 }

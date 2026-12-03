@@ -10,6 +10,23 @@ public static class DbSeeder
     {
         db.Database.EnsureCreated();
 
+        // Kompatybilność wsteczna z istniejącą bazą app.db z Modułu 2: utwórz tabelę SecurityAlerts jeśli brak.
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS "SecurityAlerts" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_SecurityAlerts" PRIMARY KEY AUTOINCREMENT,
+                "CreatedAtUtc" TEXT NOT NULL,
+                "RuleCode" TEXT NOT NULL,
+                "Severity" TEXT NOT NULL,
+                "Title" TEXT NOT NULL,
+                "Message" TEXT NOT NULL,
+                "TargetLogin" TEXT NULL,
+                "IpAddress" TEXT NULL,
+                "IsAcknowledged" INTEGER NOT NULL,
+                "AcknowledgedBy" TEXT NULL,
+                "AcknowledgedAtUtc" TEXT NULL
+            );
+            """);
+
         // Tylko w trybie Development: czyść blokady przy starcie (wygodne po testach z botem).
         if (env.IsDevelopment())
             db.Throttles.ExecuteDelete();
