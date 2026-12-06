@@ -32,7 +32,7 @@ public class SessionMiddleware
     private readonly RequestDelegate _next;
     public SessionMiddleware(RequestDelegate next) => _next = next;
 
-    public async Task InvokeAsync(HttpContext ctx, AppDbContext db)
+    public async Task InvokeAsync(HttpContext ctx, AppDbContext db, SecurityLog log)
     {
         // Strony po zalogowaniu nie powinny być cache'owane (przycisk "Wstecz" po wylogowaniu)
         ctx.Response.Headers["Cache-Control"] = "no-store";
@@ -48,10 +48,17 @@ public class SessionMiddleware
 
             if (session == null || session.User.IsBlocked || idle)
             {
+                var login = session?.User.Login ?? ctx.User.Identity?.Name;
                 if (session != null)
                 {
                     db.Sessions.Remove(session);
                     await db.SaveChangesAsync();
+                    await log.LogAsync(
+                        SecurityEventTypes.SessionExpired,
+                        login,
+                        ctx.ClientIp(),
+                        idle ? "Wylogowanie z powodu bezczynności sesji." : "Sesja unieważniona – konto zostało zablokowane.",
+                        SecurityEventResults.Failure);
                 }
                 await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
                 ctx.Response.Redirect("/Account/Login?reason=" + (idle ? "timeout" : "expired"));

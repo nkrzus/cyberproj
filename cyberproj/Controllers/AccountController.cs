@@ -69,7 +69,11 @@ public class AccountController : Controller
         // 2. LIMIT Z ADRESU IP (niezależnie od loginu - ochrona przed password spraying)
         var ipLock = await _throttle.GetLockRemainingAsync(ipKey);
         if (ipLock != null)
+        {
+            await _log.LogAsync(SecurityEventTypes.LoginFailed, login, ip,
+                "Próba logowania z czasowo zablokowanego adresu IP.", SecurityEventResults.Failure);
             return Fail(m, "ip-locked", "Zbyt wiele nieudanych prób logowania z Twojego adresu IP.", 429, ipLock);
+        }
 
         // 3. CAPTCHA (token jednorazowy, weryfikowany po stronie serwera)
         var token = Request.Form[_captcha.ResponseField].ToString();
@@ -83,7 +87,11 @@ public class AccountController : Controller
         var loginKey = ThrottleService.LoginKey(login);
         var loginLock = await _throttle.GetLockRemainingAsync(loginKey);
         if (loginLock != null)
+        {
+            await _log.LogAsync(SecurityEventTypes.BlockedAccountLoginAttempt, login, ip,
+                "Próba logowania na czasowo zablokowane konto (aktywna blokada brute-force).", SecurityEventResults.Failure);
             return Fail(m, "login-locked", "Zbyt wiele nieudanych prób logowania. Konto jest czasowo zablokowane.", 429, loginLock);
+        }
 
         // 5. KONTO-PUŁAPKA (honeytoken): każda próba = incydent + alert Canarytokens
         if (_canary.IsDecoy(login))
@@ -102,7 +110,16 @@ public class AccountController : Controller
 
         if (user == null || user.IsBlocked || !passwordOk)
         {
-            await _log.LogAsync(SecurityEventTypes.LoginFailed, login, ip, null);
+            if (user != null && user.IsBlocked)
+            {
+                await _log.LogAsync(SecurityEventTypes.BlockedAccountLoginAttempt, user.Login, ip,
+                    "Próba logowania na konto zablokowane przez administratora.", SecurityEventResults.Failure);
+            }
+            else
+            {
+                await _log.LogAsync(SecurityEventTypes.LoginFailed, login, ip,
+                    "Niepoprawny login lub hasło.", SecurityEventResults.Failure);
+            }
             bool accountLocked = await _throttle.RegisterFailureAsync(loginKey, settings.MaxFailedLogins);
             bool ipLocked = await _throttle.RegisterFailureAsync(ipKey, settings.MaxFailedLoginsPerIp);
 
@@ -126,6 +143,8 @@ public class AccountController : Controller
         var now = DateTime.UtcNow;
         if (user.OneTimePasswordExpiresAtUtc != null && user.OneTimePasswordExpiresAtUtc < now)
         {
+            await _log.LogAsync(SecurityEventTypes.LoginFailed, user.Login, ip,
+                "Próba logowania z wygasłym hasłem jednorazowym.", SecurityEventResults.Failure);
             ModelState.AddModelError("", "Hasło jednorazowe wygasło. Skontaktuj się z administratorem.");
             m.Password = "";
             return View(m);
@@ -152,7 +171,7 @@ public class AccountController : Controller
 
         await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
             SessionHelper.BuildPrincipal(user, session.Id));
-        await _log.LogAsync(SecurityEventTypes.LoginSuccess, user.Login, ip, null);
+        await _log.LogAsync(SecurityEventTypes.LoginSuccess, user.Login, ip, "Zalogowano poprawnie.", SecurityEventResults.Success);
 
         return user.MustChangePassword
             ? RedirectToAction(nameof(FirstLogin))
@@ -186,6 +205,7 @@ public class AccountController : Controller
     [HttpPost]
     public async Task<IActionResult> Logout()
     {
+        var login = User.Identity?.Name;
         var sid = User.FindFirst(AuthConstants.SessionIdClaim)?.Value;
         if (sid != null)
         {
@@ -193,6 +213,7 @@ public class AccountController : Controller
             if (s != null) { _db.Sessions.Remove(s); await _db.SaveChangesAsync(); }
         }
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        await _log.LogAsync(SecurityEventTypes.Logout, login, HttpContext.ClientIp(), "Wylogowanie użytkownika.", SecurityEventResults.Success);
         return RedirectToAction(nameof(Login), new { reason = "logout" });
     }
 
@@ -276,6 +297,13 @@ public class AccountController : Controller
 
         if (!ModelState.IsValid)
         {
+            var reasons = ModelState.Values
+                .SelectMany(v => v.Errors)
+                .Select(e => e.ErrorMessage)
+                .Where(msg => !string.IsNullOrWhiteSpace(msg))
+                .Distinct();
+            await _log.LogAsync(SecurityEventTypes.PasswordChangeFailed, user.Login, HttpContext.ClientIp(),
+                $"Nieudana zmiana hasła: {string.Join("; ", reasons)}", SecurityEventResults.Failure);
             m.OldPassword = m.NewPassword = m.ConfirmPassword = "";
             return View("ChangePassword", m);
         }
@@ -286,7 +314,9 @@ public class AccountController : Controller
         var sid = User.FindFirst(AuthConstants.SessionIdClaim)?.Value;
         _db.Sessions.RemoveRange(_db.Sessions.Where(s => s.UserId == user.Id && s.Id != sid));
         await _db.SaveChangesAsync();
-        await _log.LogAsync(SecurityEventTypes.PasswordChanged, user.Login, HttpContext.ClientIp(), null);
+        await _log.LogAsync(SecurityEventTypes.PasswordChanged, user.Login, HttpContext.ClientIp(),
+            forced ? "Wymuszona zmiana hasła (pierwsze logowanie lub wygaśnięcie)." : "Zmiana hasła przez użytkownika.",
+            SecurityEventResults.Success);
 
         TempData["Success"] = "Hasło zostało zmienione.";
         return RedirectToAction("Index", "Home");

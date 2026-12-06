@@ -34,6 +34,13 @@
             <input asp-for="MaxFailedLoginsPerIp" type="number" class="form-control" />
             <span asp-validation-for="MaxFailedLoginsPerIp" class="text-danger"></span>
         </div>
+        <hr />
+        <h5>Monitorowanie zdarzeń bezpieczeństwa</h5>
+        <p class="text-muted small">
+            Rejestrowanie zdarzeń bezpieczeństwa w pliku tekstowym (łańcuch MD5) jest stale włączone i ze względów
+            bezpieczeństwa nie może zostać wyłączone ani edytowane z poziomu aplikacji. Każda zmiana powyższych ustawień
+            również jest odnotowywana w dzienniku.
+        </p>
         <button type="submit" class="btn btn-primary">Zapisz</button>
     </form>
 </div></div>

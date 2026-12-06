@@ -34,7 +34,7 @@ public static class Permissions
         [UsersView] = "podgląd listy użytkowników",
         [UsersManage] = "dodawanie, edycja, blokowanie, usuwanie użytkowników i reset haseł",
         [SettingsManage] = "polityka haseł, ważność hasła, czas bezczynności sesji",
-        [AuditView] = "podgląd zdarzeń bezpieczeństwa i aktywnych blokad",
+        [AuditView] = "przeglądarka dziennika zdarzeń bezpieczeństwa (filtrowanie, eksport, weryfikacja integralności MD5) i alertów",
         [ArticlesRead] = "czytanie artykułów (opublikowanych; Redaktor także własnych szkiców)",
         [ArticlesCreate] = "tworzenie artykułów",
         [ArticlesEditOwn] = "edycja własnych, nieopublikowanych artykułów",

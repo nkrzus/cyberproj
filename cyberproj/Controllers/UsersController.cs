@@ -13,10 +13,12 @@ public class UsersController : Controller
 {
     private readonly AppDbContext _db;
     private readonly ThrottleService _throttle;
-    public UsersController(AppDbContext db, ThrottleService throttle)
+    private readonly SecurityLog _log;
+    public UsersController(AppDbContext db, ThrottleService throttle, SecurityLog log)
     {
         _db = db;
         _throttle = throttle;
+        _log = log;
     }
 
     public async Task<IActionResult> Index() =>
@@ -47,6 +49,8 @@ public class UsersController : Controller
         var otp = PasswordService.AssignOneTimePassword(user);
         _db.Users.Add(user);
         await _db.SaveChangesAsync();
+        await _log.LogAsync(SecurityEventTypes.UserCreated, User.Identity?.Name, HttpContext.ClientIp(),
+            $"Utworzono konto '{user.Login}' z rolą {user.Role}.", SecurityEventResults.Success);
 
         ShowOtp(user, otp);
         return RedirectToAction(nameof(Index));
@@ -75,9 +79,22 @@ public class UsersController : Controller
             ModelState.AddModelError(nameof(m.Role), "Nieprawidłowa rola.");
         if (!ModelState.IsValid) return View(m);
 
+        var oldRole = u.Role;
+        var oldName = u.FullName;
         u.FullName = m.FullName.Trim();
         u.Role = m.Role;
         await _db.SaveChangesAsync();
+
+        if (!string.Equals(oldRole, u.Role, StringComparison.Ordinal))
+        {
+            await _log.LogAsync(SecurityEventTypes.UserRoleChanged, User.Identity?.Name, HttpContext.ClientIp(),
+                $"Zmieniono rolę użytkownika '{u.Login}' z {oldRole} na {u.Role}.", SecurityEventResults.Success);
+        }
+        else if (!string.Equals(oldName, u.FullName, StringComparison.Ordinal))
+        {
+            await _log.LogAsync(SecurityEventTypes.UserUpdated, User.Identity?.Name, HttpContext.ClientIp(),
+                $"Zaktualizowano dane użytkownika '{u.Login}'.", SecurityEventResults.Success);
+        }
         TempData["Success"] = $"Zapisano zmiany użytkownika {u.Login}.";
         return RedirectToAction(nameof(Index));
     }
@@ -95,6 +112,14 @@ public class UsersController : Controller
         if (u.IsBlocked)
             _db.Sessions.RemoveRange(_db.Sessions.Where(s => s.UserId == u.Id)); // natychmiastowe wylogowanie
         await _db.SaveChangesAsync();
+        await _log.LogAsync(
+            u.IsBlocked ? SecurityEventTypes.UserBlocked : SecurityEventTypes.UserUnblocked,
+            User.Identity?.Name,
+            HttpContext.ClientIp(),
+            u.IsBlocked
+                ? $"Zablokowano konto '{u.Login}' i unieważniono jego sesje."
+                : $"Odblokowano konto '{u.Login}'.",
+            SecurityEventResults.Success);
         TempData["Success"] = u.IsBlocked ? $"Zablokowano konto {u.Login}." : $"Odblokowano konto {u.Login}.";
         return RedirectToAction(nameof(Index));
     }
@@ -112,6 +137,8 @@ public class UsersController : Controller
         _db.Sessions.RemoveRange(_db.Sessions.Where(s => s.UserId == u.Id));
         await _db.SaveChangesAsync();
         await _throttle.ResetAsync(ThrottleService.LoginKey(u.Login)); // reset hasła zdejmuje też blokadę czasową
+        await _log.LogAsync(SecurityEventTypes.PasswordReset, User.Identity?.Name, HttpContext.ClientIp(),
+            $"Zresetowano hasło użytkownika '{u.Login}' (wygenerowano hasło jednorazowe).", SecurityEventResults.Success);
         ShowOtp(u, otp);
         return RedirectToAction(nameof(Index));
     }
@@ -125,9 +152,13 @@ public class UsersController : Controller
         if (u == null) return NotFound();
         if (IsAdminAccount(u) || u.Id == User.UserId()) return Protected();
 
+        var deletedLogin = u.Login;
+        var deletedRole = u.Role;
         _db.Users.Remove(u); // sesje i historia haseł usuwane kaskadowo
         await _db.SaveChangesAsync();
-        TempData["Success"] = $"Usunięto użytkownika {u.Login}.";
+        await _log.LogAsync(SecurityEventTypes.UserDeleted, User.Identity?.Name, HttpContext.ClientIp(),
+            $"Usunięto konto użytkownika '{deletedLogin}' (rola: {deletedRole}).", SecurityEventResults.Success);
+        TempData["Success"] = $"Usunięto użytkownika {deletedLogin}.";
         return RedirectToAction(nameof(Index));
     }
 
