@@ -83,8 +83,19 @@ public class SettingsViewModel
 
 public class SecurityPageViewModel
 {
-    public List<SecurityEvent> Events { get; set; } = new();
+    public List<cyberproj.Security.SecurityAuditEntry> Events { get; set; } = new();
+    public int TotalMatchingCount { get; set; }
     public List<ThrottleEntry> Locks { get; set; } = new();
+    public List<SecurityAlert> Alerts { get; set; } = new();
+    public int UnacknowledgedAlertCount { get; set; }
+    public cyberproj.Security.IntegrityVerificationResult? Verification { get; set; }
+    public string LogFilePath { get; set; } = "";
+
+    public string? FilterUser { get; set; }
+    public string? FilterFrom { get; set; }
+    public string? FilterTo { get; set; }
+    public string? FilterAction { get; set; }
+    public string? FilterResult { get; set; }
 }
 
 public class ArticleViewModel

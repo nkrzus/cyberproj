@@ -1,51 +1,325 @@
 @model SecurityPageViewModel
-@{ ViewData["Title"] = "Zdarzenia bezpieczeństwa"; }
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h2>Zdarzenia bezpieczeństwa</h2>
-    <form asp-action="ClearLocks" method="post"
-          onsubmit="return confirm('Usunąć wszystkie blokady kont i adresów IP?');">
-        <button class="btn btn-outline-danger btn-sm">Wyczyść blokady</button>
-    </form>
+@{
+    ViewData["Title"] = "Zdarzenia bezpieczeństwa i integralność";
+    var exportRouteTxt = new Dictionary<string, string?>
+    {
+        ["format"] = "txt",
+        ["user"] = Model.FilterUser,
+        ["from"] = Model.FilterFrom,
+        ["to"] = Model.FilterTo,
+        ["actionType"] = Model.FilterAction,
+        ["result"] = Model.FilterResult
+    };
+    var exportRouteCsv = new Dictionary<string, string?>(exportRouteTxt) { ["format"] = "csv" };
+}
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+        <h2 class="mb-0">Dziennik zdarzeń bezpieczeństwa</h2>
+        <small class="text-muted">
+            Wariant 6: plik tekstowy <code>@Model.LogFilePath</code> • ochrona integralności: łańcuch MD5 na końcu każdej linii • czas UTC
+        </small>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <form asp-action="Verify" method="post" class="d-inline">
+            <input type="hidden" name="user" value="@Model.FilterUser" />
+            <input type="hidden" name="from" value="@Model.FilterFrom" />
+            <input type="hidden" name="to" value="@Model.FilterTo" />
+            <input type="hidden" name="actionType" value="@Model.FilterAction" />
+            <input type="hidden" name="result" value="@Model.FilterResult" />
+            <button type="submit" class="btn btn-primary btn-sm">Weryfikuj integralność dziennika</button>
+        </form>
+        <a asp-action="Export" asp-all-route-data="exportRouteTxt" class="btn btn-outline-secondary btn-sm">Eksportuj TXT</a>
+        <a asp-action="Export" asp-all-route-data="exportRouteCsv" class="btn btn-outline-secondary btn-sm">Eksportuj CSV</a>
+        @if (User.Can(Permissions.SettingsManage))
+        {
+            <form asp-action="ClearLocks" method="post" class="d-inline"
+                  onsubmit="return confirm('Usunąć wszystkie blokady kont i adresów IP?');">
+                <button type="submit" class="btn btn-outline-danger btn-sm">Wyczyść blokady</button>
+            </form>
+        }
+    </div>
 </div>
 
-<h5>Aktywne blokady</h5>
-@if (!Model.Locks.Any())
+@if (Model.Verification != null)
 {
-    <p class="text-muted">Brak aktywnych blokad.</p>
+    var v = Model.Verification;
+    if (v.IsIntact)
+    {
+        <div class="alert alert-success border-success">
+            <h5 class="alert-heading mb-1">Dziennik nienaruszony</h5>
+            <p class="mb-0">
+                Zweryfikowano <strong>@v.TotalEntries</strong> wpisów w pliku <code>@v.LogFilePath</code>
+                (@v.VerifiedAtUtc.ToString("yyyy-MM-dd HH:mm:ss") UTC).
+                Wszystkie skróty w łańcuchu MD5 są poprawne.
+                @if (!string.IsNullOrEmpty(v.LastValidHash))
+                {
+                    <br /><span class="small">Ostatni skrót łańcucha: <code>@v.LastValidHash</code></span>
+                }
+            </p>
+        </div>
+    }
+    else
+    {
+        var primaryIssues = v.Issues.Where(i => !i.IsCascade).ToList();
+        <div class="alert alert-danger border-danger">
+            <h5 class="alert-heading mb-1">WYKRYTO INGERENCJĘ W DZIENNIKU!</h5>
+            <p class="mb-2">
+                Plik <code>@v.LogFilePath</code> (@v.TotalEntries wpisów, weryfikacja @v.VerifiedAtUtc.ToString("yyyy-MM-dd HH:mm:ss") UTC)
+                został zmodyfikowany lub usunięto z niego wpis.
+                Wykryto <strong>@v.PrimaryIssueCount</strong> bezpośrednich naruszeń integralności
+                @if (v.CascadeIssueCount > 0)
+                {
+                    <text> oraz <strong>@v.CascadeIssueCount</strong> kolejnych wpisów z przerwanym łańcuchem MD5 (efekt domina)</text>
+                }.
+            </p>
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered bg-white mb-0">
+                    <thead>
+                        <tr>
+                            <th>Wiersz</th>
+                            <th>Nr wpisu</th>
+                            <th>Wykryty problem</th>
+                            <th>Oczekiwany MD5</th>
+                            <th>Zapisany MD5</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var issue in primaryIssues.Take(25))
+                    {
+                        <tr>
+                            <td><strong>@issue.LineNumber</strong></td>
+                            <td>@(issue.Seq?.ToString() ?? "-")</td>
+                            <td>@issue.Reason</td>
+                            <td><code class="small">@(issue.ExpectedHash ?? "-")</code></td>
+                            <td><code class="small">@(issue.ActualHash ?? "-")</code></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            @if (primaryIssues.Count > 25)
+            {
+                <div class="small mt-1">Pokazano pierwsze 25 z @primaryIssues.Count bezpośrednich naruszeń.</div>
+            }
+        </div>
+    }
 }
-else
-{
-    <table class="table table-sm">
-        <thead><tr><th>Klucz</th><th>Blokada do</th></tr></thead>
-        <tbody>
-        @foreach (var l in Model.Locks)
+
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span>
+            <strong>Alerty bezpieczeństwa (powiadomienia w aplikacji)</strong>
+            @if (Model.UnacknowledgedAlertCount > 0)
+            {
+                <span class="badge bg-danger ms-1">@Model.UnacknowledgedAlertCount nowe</span>
+            }
+        </span>
+        @if (Model.UnacknowledgedAlertCount > 0 && User.Can(Permissions.SettingsManage))
         {
-            <tr><td><code>@l.Key</code></td><td>@l.LockoutUntilUtc!.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</td></tr>
+            <form asp-action="AcknowledgeAllAlerts" method="post" class="d-inline">
+                <button type="submit" class="btn btn-outline-secondary btn-sm">Potwierdź wszystkie</button>
+            </form>
+        }
+    </div>
+    <div class="card-body p-0">
+        @if (!Model.Alerts.Any())
+        {
+            <p class="text-muted m-3">Brak wygenerowanych alertów. Aktywne reguły detekcji: ≥ 5 nieudanych logowań na konto w 5 min, ≥ 3 próby logowania na zablokowane konto w 10 min (wariant 6) oraz webhook Canarytokens.</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Czas (UTC)</th>
+                            <th>Poziom</th>
+                            <th>Reguła</th>
+                            <th>Konto / IP</th>
+                            <th>Opis alertu</th>
+                            <th>Status</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var a in Model.Alerts)
+                    {
+                        <tr class="@(a.IsAcknowledged ? "table-light text-muted" : "table-danger")">
+                            <td class="text-nowrap small">@a.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                            <td>
+                                <span class="badge @(a.Severity == "Critical" ? "bg-danger" : "bg-warning text-dark")">@a.Severity</span>
+                            </td>
+                            <td><code class="small">@a.RuleCode</code></td>
+                            <td class="small">
+                                <div>@(a.TargetLogin ?? "-")</div>
+                                <div class="text-muted">@(a.IpAddress ?? "-")</div>
+                            </td>
+                            <td>
+                                <div class="fw-semibold">@a.Title</div>
+                                <div class="small">@a.Message</div>
+                            </td>
+                            <td class="small text-nowrap">
+                                @if (a.IsAcknowledged)
+                                {
+                                    <span class="badge bg-secondary">Odczytany</span>
+                                    <div class="text-muted">@a.AcknowledgedBy</div>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-danger">Nowy</span>
+                                }
+                            </td>
+                            <td class="text-end">
+                                @if (!a.IsAcknowledged && User.Can(Permissions.SettingsManage))
+                                {
+                                    <form asp-action="AcknowledgeAlert" method="post" class="d-inline">
+                                        <input type="hidden" name="id" value="@a.Id" />
+                                        <button type="submit" class="btn btn-sm btn-outline-dark">Potwierdź</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><strong>Aktywne blokady (rate limiting)</strong></div>
+    <div class="card-body">
+        @if (!Model.Locks.Any())
+        {
+            <p class="text-muted mb-0">Brak aktywnych blokad czasowych.</p>
+        }
+        else
+        {
+            <table class="table table-sm mb-0">
+                <thead><tr><th>Klucz</th><th>Blokada do (UTC)</th><th>Blokada do (czas lokalny)</th></tr></thead>
+                <tbody>
+                @foreach (var l in Model.Locks)
+                {
+                    <tr>
+                        <td><code>@l.Key</code></td>
+                        <td>@l.LockoutUntilUtc!.Value.ToString("yyyy-MM-dd HH:mm:ss") UTC</td>
+                        <td>@l.LockoutUntilUtc!.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        }
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><strong>Filtrowanie dziennika zdarzeń</strong></div>
+    <div class="card-body">
+        <form asp-action="Index" method="get" class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label small mb-1" for="f-user">Użytkownik</label>
+                <input id="f-user" name="user" value="@Model.FilterUser" class="form-control form-control-sm" placeholder="np. ADMIN, maria..." />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small mb-1" for="f-from">Data od (UTC)</label>
+                <input id="f-from" name="from" type="date" value="@Model.FilterFrom" class="form-control form-control-sm" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small mb-1" for="f-to">Data do (UTC)</label>
+                <input id="f-to" name="to" type="date" value="@Model.FilterTo" class="form-control form-control-sm" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small mb-1" for="f-action">Typ zdarzenia</label>
+                <select id="f-action" name="actionType" class="form-select form-select-sm">
+                    <option value="">-- Wszystkie --</option>
+                    @foreach (var t in SecurityEventTypes.All)
+                    {
+                        var label = SecurityEventTypes.Labels.TryGetValue(t, out var lbl) ? $"{lbl} ({t})" : t;
+                        <option value="@t" selected="@(string.Equals(Model.FilterAction, t, StringComparison.OrdinalIgnoreCase))">@label</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small mb-1" for="f-result">Wynik</label>
+                <select id="f-result" name="result" class="form-select form-select-sm">
+                    <option value="">-- Wszystkie --</option>
+                    <option value="@SecurityEventResults.Success" selected="@(Model.FilterResult == SecurityEventResults.Success)">SUKCES</option>
+                    <option value="@SecurityEventResults.Failure" selected="@(Model.FilterResult == SecurityEventResults.Failure)">BŁĄD</option>
+                </select>
+            </div>
+            <div class="col-12 d-flex gap-2 mt-2">
+                <button type="submit" class="btn btn-primary btn-sm">Filtruj</button>
+                <a asp-action="Index" class="btn btn-outline-secondary btn-sm">Wyczyść filtry</a>
+                <span class="ms-auto text-muted small align-self-center">
+                    Wyświetlono @Model.Events.Count z @Model.TotalMatchingCount pasujących wpisów (dziennik tylko do dopisywania – brak edycji i usuwania).
+                </span>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="table-responsive">
+    <table class="table table-sm table-striped align-middle">
+        <thead class="table-dark">
+            <tr>
+                <th>#</th>
+                <th>Czas (UTC)</th>
+                <th>Użytkownik</th>
+                <th>Adres IP</th>
+                <th>Akcja</th>
+                <th>Wynik</th>
+                <th>Opis</th>
+                <th>Skrót MD5</th>
+            </tr>
+        </thead>
+        <tbody>
+        @if (!Model.Events.Any())
+        {
+            <tr><td colspan="8" class="text-center text-muted py-3">Brak wpisów spełniających wybrane kryteria.</td></tr>
+        }
+        else
+        {
+            foreach (var e in Model.Events)
+            {
+                string actionBadge = e.Action switch
+                {
+                    SecurityEventTypes.LoginSuccess or SecurityEventTypes.Logout or SecurityEventTypes.PasswordChanged => "bg-success",
+                    SecurityEventTypes.SecurityAlert or SecurityEventTypes.HoneypotTriggered or SecurityEventTypes.HoneytokenAccount or
+                    SecurityEventTypes.HoneyfileAccessed or SecurityEventTypes.CanaryWebhookReceived or SecurityEventTypes.BlockedAccountLoginAttempt => "bg-danger",
+                    SecurityEventTypes.AccessDenied or SecurityEventTypes.LoginLockout or SecurityEventTypes.IpLockout or
+                    SecurityEventTypes.CaptchaFailed or SecurityEventTypes.PasswordCaptchaFailed or SecurityEventTypes.PasswordChangeFailed => "bg-warning text-dark",
+                    SecurityEventTypes.AuditLogVerified or SecurityEventTypes.AuditLogExported or SecurityEventTypes.AlertAcknowledged => "bg-info text-dark",
+                    _ => "bg-secondary"
+                };
+                <tr class="@(e.IsMalformed ? "table-danger" : "")">
+                    <td class="small text-muted">@(e.IsMalformed ? $"L{e.LineNumber}" : e.Seq.ToString())</td>
+                    <td class="text-nowrap small">
+                        @(e.IsMalformed ? "-" : e.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss") + "Z")
+                    </td>
+                    <td class="small">@e.User</td>
+                    <td class="small text-nowrap">@e.IpAddress</td>
+                    <td><span class="badge @actionBadge">@e.Action</span></td>
+                    <td>
+                        <span class="badge @(e.Result == SecurityEventResults.Success ? "bg-success" : "bg-danger")">
+                            @e.Result
+                        </span>
+                    </td>
+                    <td class="small">@e.Details</td>
+                    <td class="small">
+                        @if (!string.IsNullOrEmpty(e.Hash))
+                        {
+                            <code title="@e.Hash">@(e.Hash.Length > 10 ? e.Hash[..10] + "…" : e.Hash)</code>
+                        }
+                        else
+                        {
+                            <span class="text-danger">brak</span>
+                        }
+                    </td>
+                </tr>
+            }
         }
         </tbody>
     </table>
-}
-
-<h5 class="mt-4">Ostatnie zdarzenia (maks. 200)</h5>
-<table class="table table-sm table-striped align-middle">
-    <thead><tr><th>Czas</th><th>Typ</th><th>Login</th><th>IP</th><th>Szczegóły</th></tr></thead>
-    <tbody>
-    @foreach (var e in Model.Events)
-    {
-        string badge = e.Type switch
-        {
-            "LoginSuccess" or "PasswordChanged" => "bg-success",
-            "LoginFailed" => "bg-secondary",
-            "HoneypotTriggered" or "HoneytokenAccountUsed" or "HoneyfileAccessed" => "bg-danger",
-            _ => "bg-warning text-dark"
-        };
-        <tr>
-            <td class="text-nowrap">@e.TimestampUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</td>
-            <td><span class="badge @badge">@e.Type</span></td>
-            <td>@e.Login</td>
-            <td>@e.IpAddress</td>
-            <td>@e.Details</td>
-        </tr>
-    }
-    </tbody>
-</table>
+</div>
