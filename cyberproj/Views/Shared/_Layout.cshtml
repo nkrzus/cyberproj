@@ -3,14 +3,14 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>@ViewData["Title"] - Moduł 1</title>
+    <title>@ViewData["Title"] - CyberProj</title>
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
     <style>.validation-summary-valid { display: none; }</style>
 </head>
 <body>
 <nav class="navbar navbar-expand navbar-dark bg-dark mb-4">
     <div class="container">
-        <a class="navbar-brand" asp-controller="Home" asp-action="Index">Moduł 1 - Autoryzacja</a>
+        <a class="navbar-brand" asp-controller="Home" asp-action="Index">CyberProj – Bezpieczeństwo</a>
         @if (User.Identity?.IsAuthenticated == true)
         {
             <ul class="navbar-nav me-auto">
@@ -24,7 +24,11 @@
                 }
                 @if (User.Can(Permissions.AuditView))
                 {
-                    <li class="nav-item"><a class="nav-link" asp-controller="Security" asp-action="Index">Zdarzenia</a></li>
+                    <li class="nav-item">
+                        <a class="nav-link" asp-controller="Security" asp-action="Index">
+                            Zdarzenia @await Component.InvokeAsync("SecurityAlerts", new { mode = "badge" })
+                        </a>
+                    </li>
                 }
                 <li class="nav-item"><a class="nav-link" asp-controller="Articles" asp-action="Index">Artykuły</a></li>
                 <li class="nav-item"><a class="nav-link" asp-controller="Account" asp-action="ChangePassword">Zmień hasło</a></li>
@@ -37,6 +41,10 @@
     </div>
 </nav>
 <div class="container">
+    @if (User.Identity?.IsAuthenticated == true && User.Can(Permissions.AuditView))
+    {
+        @await Component.InvokeAsync("SecurityAlerts", new { mode = "banner" })
+    }
     @if (TempData["Success"] is string ok) { <div class="alert alert-success">@ok</div> }
     @if (TempData["Error"] is string err) { <div class="alert alert-danger">@err</div> }
     @RenderBody()

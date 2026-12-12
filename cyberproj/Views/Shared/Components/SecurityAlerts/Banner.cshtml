@@ -1,0 +1,41 @@
+@model List<SecurityAlert>
+@{
+    int total = ViewBag.TotalUnread is int t ? t : Model.Count;
+    var currentUrl = Context.Request.Path + Context.Request.QueryString;
+}
+@if (total > 0)
+{
+    <div class="alert alert-danger border-danger shadow-sm mb-4" role="alert">
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+            <div>
+                <h6 class="alert-heading mb-1">
+                    Powiadomienie bezpieczeństwa (@total @(total == 1 ? "nowy alert" : "nowych alertów"))
+                </h6>
+                <ul class="mb-0 ps-3 small">
+                    @foreach (var a in Model)
+                    {
+                        <li>
+                            <strong>[@a.Severity] @a.Title</strong>
+                            <span class="text-muted">(@a.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm:ss") UTC)</span>
+                            – @a.Message
+                        </li>
+                    }
+                    @if (total > Model.Count)
+                    {
+                        <li class="text-muted">...oraz @(total - Model.Count) więcej.</li>
+                    }
+                </ul>
+            </div>
+            <div class="d-flex gap-2 align-items-center">
+                <a class="btn btn-sm btn-danger" asp-controller="Security" asp-action="Index">Otwórz panel zdarzeń</a>
+                @if (User.Can(Permissions.SettingsManage))
+                {
+                    <form asp-controller="Security" asp-action="AcknowledgeAllAlerts" method="post" class="d-inline">
+                        <input type="hidden" name="returnUrl" value="@currentUrl" />
+                        <button type="submit" class="btn btn-sm btn-outline-danger">Oznacz jako odczytane</button>
+                    </form>
+                }
+            </div>
+        </div>
+    </div>
+}
