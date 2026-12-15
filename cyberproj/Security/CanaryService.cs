@@ -12,6 +12,8 @@ public class CanaryOptions
     public string DnsHost { get; set; } = "";
     /// <summary>Loginy kont-pułapek. Nikt uprawniony z nich nie korzysta, więc każda próba logowania = incydent.</summary>
     public string[] DecoyLogins { get; set; } = Array.Empty<string>();
+    /// <summary>Moduł 3 (zadanie dodatkowe): sekret uwierzytelniający webhook przychodzący z canarytokens.org.</summary>
+    public string WebhookSecret { get; set; } = "";
 }
 
 public class CanaryService

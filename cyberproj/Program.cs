@@ -7,12 +7,14 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Moduł 2: konfiguracja CAPTCHA i Canarytokens (klucze produkcyjne trzymamy w user-secrets, nie w repozytorium)
+// Moduł 2 i 3: konfiguracja CAPTCHA, Canarytokens i dziennika bezpieczeństwa (klucze produkcyjne w user-secrets)
 builder.Services.Configure<CaptchaOptions>(builder.Configuration.GetSection("Captcha"));
 builder.Services.Configure<CanaryOptions>(builder.Configuration.GetSection("Canary"));
+builder.Services.Configure<SecurityAuditOptions>(builder.Configuration.GetSection("SecurityAudit"));
 builder.Services.AddHttpClient<CaptchaService>(c => c.Timeout = TimeSpan.FromSeconds(5));
 builder.Services.AddHttpClient();
 builder.Services.AddSingleton<CanaryService>();
+builder.Services.AddSingleton<SecurityAuditFileStore>();
 builder.Services.AddScoped<ThrottleService>();
 builder.Services.AddScoped<SecurityLog>();
 
@@ -32,11 +34,17 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         o.Cookie.SameSite = SameSiteMode.Strict;
         o.ExpireTimeSpan = TimeSpan.FromHours(12);   // górny limit; faktyczną bezczynność pilnuje SessionMiddleware
         o.SlidingExpiration = false;
-        // Brak uprawnień => prawdziwy status 403 (strona błędu renderowana przez UseStatusCodePagesWithReExecute)
-        o.Events.OnRedirectToAccessDenied = ctx =>
+        // Brak uprawnień => prawdziwy status 403 + zapis zdarzenia AccessDenied w dzienniku bezpieczeństwa
+        o.Events.OnRedirectToAccessDenied = async ctx =>
         {
             ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
-            return Task.CompletedTask;
+            var log = ctx.HttpContext.RequestServices.GetRequiredService<SecurityLog>();
+            await log.LogAsync(
+                SecurityEventTypes.AccessDenied,
+                ctx.HttpContext.User.Identity?.Name,
+                ctx.HttpContext.ClientIp(),
+                $"Odmowa dostępu (HTTP 403) do {ctx.Request.Method} {ctx.Request.Path} (rola: {ctx.HttpContext.User.RoleName() ?? "-"}).",
+                SecurityEventResults.Failure);
         };
     });
 
@@ -65,6 +73,10 @@ using (var scope = app.Services.CreateScope())
 var captchaCfg = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<CaptchaOptions>>().Value;
 if (captchaCfg.SiteKey.StartsWith("1x0000", StringComparison.Ordinal))
     app.Logger.LogWarning("CAPTCHA działa na kluczach TESTOWYCH (zawsze przepuszczają). Ustaw prawdziwe klucze w user-secrets.");
+
+var canaryCfg = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<CanaryOptions>>().Value;
+if (canaryCfg.WebhookSecret == "dev-canary-webhook-secret")
+    app.Logger.LogWarning("Webhook Canarytokens używa domyślnego sekretu DEWELOPERSKIEGO. W produkcji ustaw Canary:WebhookSecret w user-secrets.");
 
 if (!app.Environment.IsDevelopment())
 {
