@@ -1,7 +1,8 @@
 # Cyberbezpieczeństwo - aplikacja ASP.NET Core MVC (wariant 6)
 
-Projekt przyrostowy: **Moduł 1** (identyfikacja, uwierzytelnianie, autoryzacja) i **Moduł 2** (ochrona przed botami,
-ruchem automatycznym i wyciekiem danych). ASP.NET Core MVC (.NET 10), SQLite + EF Core, bcrypt.
+Projekt przyrostowy: **Moduł 1** (identyfikacja, uwierzytelnianie, autoryzacja), **Moduł 2** (ochrona przed botami,
+ruchem automatycznym i wyciekiem danych) oraz **Moduł 3** (monitorowanie, rejestrowanie zdarzeń bezpieczeństwa,
+integralność dziennika i wykrywanie incydentów). ASP.NET Core MVC (.NET 10), SQLite + EF Core, bcrypt.
 
 ## Uruchomienie
 ```powershell
@@ -50,3 +51,34 @@ dotnet run --launch-profile https -- --Captcha:SiteKey=1x00000000000000000000AA 
 python tools/bot_test.py --url https://localhost:7226 --user ADMIN --password "TWOJE HASŁO"
 ```
 Skrypt wypisuje zestawienie, które zabezpieczenia zadziałały. Testy wykonujemy wyłącznie na własnej aplikacji.
+
+## Moduł 3 - monitorowanie i rejestrowanie zdarzeń (wariant 6)
+
+| Element | Realizacja |
+|---|---|
+| Format dziennika | Plik tekstowy `cyberproj/logs/security.log` (tryb append-only, kodowanie UTF-8, czas w **UTC**). Każda linia zawiera: nr wpisu, czas UTC, użytkownika, adres IP, akcję, wynik (`SUKCES`/`BŁĄD`), opis oraz skrót MD5 na końcu linii. |
+| Ochrona przed log injection | Przed zapisem wszystkie pola wejściowe są oczyszczane ze znaków nowej linii (`\r`, `\n`), znaków sterujących oraz separatora `\|`. |
+| Integralność (łańcuch MD5) | `hash_n = MD5(hash_{n-1} + "\|" + treść_wpisu_n)`, wpis #1 korzysta ze skrótu początkowego `0000...0000`. Przycisk **Weryfikuj integralność dziennika** w panelu `Zdarzenia` przelicza cały łańcuch i wskazuje dokładny wiersz naruszenia oraz przerwanie łańcucha. |
+| Ochrona dziennika | Rejestrowania nie można wyłączyć; aplikacja nie udostępnia edycji ani usuwania wpisów; weryfikacja i eksport dziennika również są logowane. |
+| Przeglądarka i eksport | Panel `Zdarzenia` (tylko uprawnienie `audit.view`): filtrowanie po użytkowniku, zakresie dat (UTC), typie zdarzenia i wyniku + eksport do **TXT** i **CSV**. |
+| Reguły detekcji alertów | 1) **≥ 5 nieudanych logowań na jedno konto w ciągu 5 minut** (reguła wspólna). 2) **≥ 3 próby logowania na zablokowane konto w ciągu 10 minut** (wariant 6 – dotyczy blokady ręcznej przez admina i czasowej blokady brute-force). |
+| Kanał alertu | **Powiadomienie w aplikacji** (czerwony baner na każdej stronie + licznik w pasku nawigacji + sekcja alertów w panelu `Zdarzenia`) oraz wpis `SecurityAlert` w dzienniku zdarzeń. |
+| Zadanie dodatkowe: webhook Canarytokens | Endpoint `POST /webhooks/canary?token=<SEKRET>` (lub nagłówek `X-Canary-Webhook-Token`). Odbiera JSON z canarytokens.org, zapisuje zdarzenie `CanaryWebhookReceived` i generuje powiadomienie `Critical` w aplikacji. |
+
+### Konfiguracja webhooka Canarytokens
+W trybie `Development` domyślny sekret testowy to `dev-canary-webhook-secret`. Dla prawdziwego tokenu z canarytokens.org ustaw własny sekret w `user-secrets`:
+```powershell
+dotnet user-secrets set "Canary:WebhookSecret" "TWOJ_LOSOWY_SEKRET"
+```
+Następnie jako URL webhooka w Canarytokens podaj `https://<twój-adres>/webhooks/canary?token=TWOJ_LOSOWY_SEKRET`.
+
+### Demonstracja wykrywania ingerencji (do sprawozdania)
+1. Zaloguj się jako `ADMIN`, przejdź do **Zdarzenia** i kliknij **Weryfikuj integralność dziennika** → wynik: **Dziennik nienaruszony**.
+2. Otwórz plik `cyberproj/logs/security.log` w edytorze tekstu i ręcznie zmień jeden znak w wybranym wpisie (albo usuń jedną linię) i zapisz plik.
+3. Ponownie kliknij **Weryfikuj integralność dziennika** → wynik: **WYKRYTO INGERENCJĘ W DZIENNIKU!** ze wskazaniem naruszonego wiersza, oczekiwanego i zapisanego skrótu MD5 oraz liczby przerwanych kolejnych wpisów w łańcuchu.
+
+### Test automatyczny Modułu 3
+```powershell
+# przy uruchomionej aplikacji w trybie Development:
+python tools/test_module3.py --url https://localhost:7226 --admin-password "HASŁO_ADMINA"
+```
